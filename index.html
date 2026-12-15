@@ -76,6 +76,20 @@ input,select{width:100%;padding:9px 11px;border:1px solid var(--line);border-rad
 tr.hito td{background:var(--green-soft)}
 .check{display:flex;gap:12px;align-items:center}
 .check .dot{width:12px;height:12px;border-radius:50%;flex:none}
+.plan2{display:grid;grid-template-columns:1fr 1fr;gap:28px;margin-top:10px}
+.step{border-top:1px solid var(--line);padding:12px 0}
+.step .h{display:flex;justify-content:space-between;align-items:center;font-weight:700;font-variant-numeric:tabular-nums}
+.step .h>span:first-child{display:flex;align-items:center;gap:8px}
+.n{font-style:normal;width:22px;height:22px;border-radius:50%;background:var(--ink);color:#fff;font-size:12px;display:inline-flex;align-items:center;justify-content:center}
+.step ul{list-style:none;margin:6px 0 0;padding:0 0 0 30px;color:var(--muted);font-size:14px}
+.step li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0;font-variant-numeric:tabular-nums}
+.step li .btn{margin-left:8px}
+.sobrabox{background:var(--green-soft);color:var(--green);border-radius:12px;padding:14px 16px;display:flex;justify-content:space-between;font-weight:700;font-size:17px;margin-top:6px}
+.sobrabox.mal{background:var(--red-soft);color:var(--red)}
+.stack{display:flex;height:14px;border-radius:999px;overflow:hidden;margin:6px 0 4px;background:var(--line)}
+td.cap{white-space:nowrap}
+tr.clic{cursor:pointer} tr.clic:hover td{background:#f3efe7} tr.sel td{box-shadow:inset 0 -2px 0 var(--ink)}
+@media (max-width:760px){.plan2{grid-template-columns:1fr}}
 .welcome{background:var(--green);color:#fff;border:0}
 .welcome .btn{background:#fff;color:var(--green);border-color:#fff}
 .welcome .btn.ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.5)}
@@ -117,18 +131,20 @@ tr.hito td{background:var(--green-soft)}
 <section id="pago">
   <div class="card">
     <h2>Plan de pago</h2>
-    <p class="sub" style="margin:-6px 0 4px">Cada mes pagas tus cuotas, guardas tu ahorro y todo lo que sobra va como abono extra a capital. Cuando terminas una deuda, su cuota se suma a los abonos de la siguiente.</p>
+    <p class="sub" style="margin:-6px 0 4px">Así se reparte tu plata cada mes: primero gastos fijos y cuotas; de lo que sobra, apartas tu dinero libre y tu ahorro, y <b>todo lo demás va como abono extra a capital</b>. Cuando terminas una deuda, su cuota pasa a abonar la siguiente.</p>
     <div class="settings">
-      <div><label>Ahorro fijo cada mes</label><input type="number" id="cfgAhorro" min="0" step="50000" onchange="setCfg()"><div class="hint">Se guarda antes de abonar</div></div>
+      <div><label>Ahorro cada mes</label><input type="number" id="cfgAhorro" min="0" step="50000" onchange="setCfg()"><div class="hint">Va a tus metas de ahorro</div></div>
+      <div><label>Dinero libre cada mes</label><input type="number" id="cfgLibre" min="0" step="50000" onchange="setCfg()"><div class="hint">Transporte, servicios, salidas…</div></div>
       <div><label>Empezar abonos extra en</label><input type="month" id="cfgInicio" onchange="setCfg()"></div>
       <div><label>Qué deuda pagar primero</label><select id="cfgEstr" onchange="setCfg()"><option value="cara">La más cara (mayor tasa)</option><option value="pequena">La más pequeña (menor saldo)</option></select><div class="hint">Si una deuda no tiene tasa, va primero</div></div>
     </div>
   </div>
   <div class="grid kpis" id="pagoKpis" style="margin-top:16px"></div>
+  <div class="card" id="mesPlan" style="margin-top:16px"></div>
   <h2 style="margin:26px 0 12px">Metas de deuda</h2>
   <div class="grid kpis" id="pagoHitos"></div>
+  <div class="card" style="margin-top:16px"><h2>Todos los meses</h2><p class="hint" style="margin:-8px 0 10px">Toca un mes para ver el detalle arriba.</p><div style="overflow-x:auto"><table id="tPago"></table></div></div>
   <div class="card" style="margin-top:16px"><h2>Deuda pendiente: con plan vs. solo cuotas</h2><div class="chartbox"><canvas id="chPago"></canvas></div></div>
-  <div class="card" style="margin-top:16px"><h2>Calendario de abonos</h2><div style="overflow-x:auto"><table id="tPago"></table></div></div>
 </section>
 
 <section id="deudas">
@@ -181,7 +197,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 let D=cargar();
 let mesSel=mesHoy;
 function vacio(){return{recurrentes:[],deudas:[],movimientos:[],metas:[],config:cfgBase()}}
-function cfgBase(){return{ahorroMensual:1000000,inicioAbonos:addM(mesHoy,1),estrategia:'cara'}}
+function cfgBase(){return{ahorroMensual:1000000,libre:0,inicioAbonos:addM(mesHoy,1),estrategia:'cara'}}
 function cargar(){try{const s=localStorage.getItem(KEY);if(s){const o=Object.assign(vacio(),JSON.parse(s));o.config=Object.assign(cfgBase(),o.config||{});return o}}catch(e){}return vacio()}
 const noSaldo=d=>d.saldo===''||d.saldo==null;
 const mesesEntre=(a,b)=>{const[ya,ma]=a.split('-').map(Number),[yb,mb]=b.split('-').map(Number);return(yb-ya)*12+(mb-ma)};
@@ -214,22 +230,33 @@ function simDeuda(d){
 function simular(conAbonos){
   const cfg=D.config;
   const ds=D.deudas.filter(d=>!noSaldo(d)).map(d=>({id:d.id,nombre:d.nombre,s:+d.saldo,c:+d.cuota,i:tasaMes(d.tasa),tasa:d.tasa}));
-  const cuotasSinSaldo=D.deudas.filter(noSaldo).reduce((a,d)=>a+ +d.cuota,0);
+  const ms=D.metas.filter(m=>m.tipo!=='cobro').map(m=>({id:m.id,nombre:m.nombre,falta:Math.max(0,(+m.objetivo||0)-(+m.actual||0)),fecha:m.fecha||''}));
   const prio=d=>d.tasa===''||d.tasa==null?999:+d.tasa;
+  const sum=l=>l.reduce((a,x)=>a+x.monto,0);
   let intereses=0;const fin={},meses=[];
   for(let n=0;n<360;n++){
-    const k=addM(mesHoy,n);let ing=0,gas=0,cuotas=cuotasSinSaldo;
-    D.recurrentes.forEach(r=>{if(activo(r,k)){r.tipo==='ingreso'?ing+=+r.monto:gas+=+r.monto}});
-    ds.forEach(d=>{if(d.s<=0)return;const int=d.s*d.i;intereses+=int;const p=Math.min(d.c,d.s+int);d.s=d.s+int-p;cuotas+=p;if(d.s<1){d.s=0;fin[d.id]=fin[d.id]||k}});
-    const sobra=ing-gas-cuotas;let ahorro=sobra,extra=0;const asig=[];
-    if(conAbonos&&k>=cfg.inicioAbonos&&sobra>0){
-      ahorro=Math.min(sobra,+cfg.ahorroMensual||0);let rest=sobra-ahorro;
+    const k=addM(mesHoy,n),ingL=[],gasL=[],pagL=[];
+    D.recurrentes.forEach(r=>{if(activo(r,k))(r.tipo==='ingreso'?ingL:gasL).push({nombre:r.nombre,monto:+r.monto})});
+    D.deudas.filter(noSaldo).forEach(d=>pagL.push({id:d.id,nombre:d.nombre,monto:+d.cuota}));
+    ds.forEach(d=>{if(d.s<=0)return;const int=d.s*d.i;intereses+=int;const p=Math.min(d.c,d.s+int);d.s=d.s+int-p;pagL.push({id:d.id,nombre:d.nombre,monto:p});if(d.s<1){d.s=0;fin[d.id]=fin[d.id]||k}});
+    const ing=sum(ingL),gas=sum(gasL),cuotas=sum(pagL),sobra=ing-gas-cuotas;
+    let disp=Math.max(0,sobra);
+    const libre=conAbonos?Math.min(disp,+cfg.libre||0):0;disp-=libre;
+    let ahorro=disp,extra=0;const asig=[];
+    if(conAbonos&&k>=cfg.inicioAbonos&&disp>0){
+      ahorro=Math.min(disp,+cfg.ahorroMensual||0);let rest=disp-ahorro;
       const orden=ds.filter(d=>d.s>0).sort(cfg.estrategia==='pequena'?(a,b)=>a.s-b.s:(a,b)=>prio(b)-prio(a));
       for(const d of orden){if(rest<1)break;const x=Math.min(rest,d.s);d.s-=x;rest-=x;extra+=x;asig.push({id:d.id,nombre:d.nombre,monto:x});if(d.s<1){d.s=0;fin[d.id]=fin[d.id]||k}}
       ahorro+=rest;
     }
+    const ahAsig=[];
+    if(conAbonos){let a=ahorro;
+      for(const m of ms.filter(m=>m.falta>0&&m.fecha&&k<=m.fecha).sort((a,b)=>a.fecha.localeCompare(b.fecha))){if(a<1)break;const x=Math.min(a,Math.ceil(m.falta/(mesesEntre(k,m.fecha)+1)));m.falta-=x;a-=x;ahAsig.push({id:m.id,nombre:m.nombre,monto:x})}
+      for(const m of ms.filter(m=>m.falta>0&&!m.fecha)){if(a<1)break;const x=Math.min(a,m.falta);m.falta-=x;a-=x;ahAsig.push({id:m.id,nombre:m.nombre,monto:x})}
+      if(a>=1)ahAsig.push({nombre:'Ahorro general (sin meta)',monto:a});
+    }
     const total=ds.reduce((a,d)=>a+d.s,0);
-    meses.push({k,ing,gas,cuotas,sobra,ahorro,extra,asig,total});
+    meses.push({k,ing,gas,cuotas,sobra,libre,ahorro,extra,asig,ahAsig,ingL,gasL,pagL,total});
     if(total<=0&&n>=11)break;
   }
   const todas=ds.length&&ds.every(d=>fin[d.id]);
@@ -241,36 +268,69 @@ function render(){
   document.getElementById('today').textContent='Hoy: '+now.toLocaleDateString('es-CO',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
   renderResumen();renderPago();renderDeudas();renderMes();renderMetas();renderPlan();
 }
-let chC;
-function setCfg(){D.config.ahorroMensual=+document.getElementById('cfgAhorro').value||0;D.config.inicioAbonos=document.getElementById('cfgInicio').value||mesHoy;D.config.estrategia=document.getElementById('cfgEstr').value;guardar()}
+let chC,pagoSel=mesHoy;
+function setCfg(){D.config.ahorroMensual=+document.getElementById('cfgAhorro').value||0;D.config.libre=+document.getElementById('cfgLibre').value||0;D.config.inicioAbonos=document.getElementById('cfgInicio').value||mesHoy;D.config.estrategia=document.getElementById('cfgEstr').value;guardar()}
+function verMes(k){pagoSel=k;renderPago();document.getElementById('mesPlan').scrollIntoView({behavior:'smooth',block:'start'})}
+function moverPago(n){pagoSel=addM(pagoSel,n);renderPago()}
+function lista(items,boton){return items.length?`<ul>${items.map(x=>`<li><span>${esc(x.nombre)}</span><span>${fmt(x.monto)}${boton?boton(x):''}</span></li>`).join('')}</ul>`:''}
+function renderMesPlan(con){
+  const el=document.getElementById('mesPlan');
+  let i=con.meses.findIndex(x=>x.k===pagoSel);if(i<0){i=0;pagoSel=con.meses[0].k}
+  const m=con.meses[i],hoy=m.k===mesHoy,termina=D.deudas.filter(d=>con.fin[d.id]===m.k);
+  const pct=v=>m.sobra>0?(v/m.sobra*100):0;
+  el.innerHTML=`<div class="row" style="flex-wrap:wrap;margin-bottom:6px"><h2 style="margin:0">Qué hacer en <span class="cap" style="display:inline-block">${lblM(m.k,true)}</span></h2>
+    <div class="monthpick"><button class="btn ghost small" onclick="moverPago(-1)" ${i===0?'disabled':''}>‹ Anterior</button><button class="btn ghost small" onclick="moverPago(1)" ${i===con.meses.length-1?'disabled':''}>Siguiente ›</button></div></div>
+  ${termina.map(d=>`<div class="tag in" style="margin:6px 0">🎉 Este mes terminas de pagar ${esc(d.nombre)}</div>`).join('')}
+  <div class="plan2">
+    <div>
+      <div class="step"><div class="h"><span><i class="n">1</i>Recibes</span><span class="pos">${fmt(m.ing)}</span></div>${lista(m.ingL)}</div>
+      <div class="step"><div class="h"><span><i class="n">2</i>Pagas gastos fijos</span><span class="neg">− ${fmt(m.gas)}</span></div>${lista(m.gasL)}</div>
+      <div class="step"><div class="h"><span><i class="n">3</i>Pagas las cuotas</span><span class="neg">− ${fmt(m.cuotas)}</span></div>${lista(m.pagL)}</div>
+      <div class="sobrabox ${m.sobra<0?'mal':''}"><span>${m.sobra<0?'Te faltan':'Te sobran'}</span><span>${fmt(Math.abs(m.sobra))}</span></div>
+    </div>
+    <div>
+      <div class="hint" style="margin-bottom:4px">Lo que sobra se reparte así:</div>
+      <div class="stack"><div style="width:${pct(m.extra)}%;background:var(--green)"></div><div style="width:${pct(m.ahorro)}%;background:var(--blue)"></div><div style="width:${pct(m.libre)}%;background:var(--gold)"></div></div>
+      <div class="step"><div class="h"><span><i class="n" style="background:var(--green)">4</i>Abono extra a capital</span><span>${fmt(m.extra)}</span></div>
+        ${m.extra?lista(m.asig,hoy?x=>` <button class="btn small" onclick="pagarDeuda('${x.id}','abono',${Math.round(x.monto)})">Registrar</button>`:null):`<ul><li><span>${m.k<D.config.inicioAbonos?'Los abonos empiezan en '+lblM(D.config.inicioAbonos,true):'Ya no tienes deudas que abonar'}</span></li></ul>`}
+        ${m.extra?'<div class="hint" style="padding-left:30px;margin-top:4px">Pide en el banco que el abono vaya a capital con reducción de plazo.</div>':''}</div>
+      <div class="step"><div class="h"><span><i class="n" style="background:var(--blue)">5</i>Ahorras</span><span>${fmt(m.ahorro)}</span></div>
+        ${lista(m.ahAsig,hoy?x=>x.id?` <button class="btn ghost small" onclick="aportar('${x.id}',${Math.round(x.monto)})">Aportar</button>`:'':null)}</div>
+      <div class="step"><div class="h"><span><i class="n" style="background:var(--gold)">6</i>Te queda libre</span><span>${fmt(m.libre)}</span></div>
+        <ul><li><span>${m.libre?'Para transporte, servicios y gastos personales':'Configura tu dinero libre arriba si lo necesitas'}</span></li></ul></div>
+      <div class="facts"><div><span>Deuda que queda al final del mes</span><b>${fmt(m.total)}</b></div></div>
+    </div>
+  </div>`;
+}
 function renderPago(){
   const cfg=D.config;
-  document.getElementById('cfgAhorro').value=cfg.ahorroMensual;document.getElementById('cfgInicio').value=cfg.inicioAbonos;document.getElementById('cfgEstr').value=cfg.estrategia;
+  document.getElementById('cfgAhorro').value=cfg.ahorroMensual;document.getElementById('cfgLibre').value=cfg.libre||0;document.getElementById('cfgInicio').value=cfg.inicioAbonos;document.getElementById('cfgEstr').value=cfg.estrategia;
   const kp=document.getElementById('pagoKpis'),hi=document.getElementById('pagoHitos'),tb=document.getElementById('tPago');
-  if(!D.deudas.length){kp.innerHTML='<div class="card empty">Agrega tus deudas en la pestaña Deudas para armar el plan.</div>';hi.innerHTML='';tb.innerHTML='';return}
+  if(!D.deudas.length&&!D.recurrentes.length){kp.innerHTML='<div class="card empty">Agrega tus ingresos y deudas para armar el plan.</div>';hi.innerHTML='';tb.innerHTML='';document.getElementById('mesPlan').innerHTML='';return}
   const con=simular(true),sin=simular(false);
   const primer=con.meses.find(m=>m.extra>0);
   const ganados=con.finTotal&&sin.finTotal?mesesEntre(con.finTotal,sin.finTotal):0;
   kp.innerHTML=[
-    ['Libre de deudas con el plan',con.finTotal?lblM(con.finTotal,true):'Revisar',sin.finTotal?`Solo con cuotas: ${lblM(sin.finTotal,true)}`:'','pos'],
+    ['Libre de deudas con el plan',con.finTotal?lblM(con.finTotal,true):'—',sin.finTotal?`Solo con cuotas: ${lblM(sin.finTotal,true)}`:'','pos'],
     ['Te ahorras en intereses',fmt(Math.max(0,sin.intereses-con.intereses)),`Pagas ${fmt(con.intereses)} en vez de ${fmt(sin.intereses)}`,'pos'],
     ['Terminas antes',ganados>0?`${ganados} meses`:'—',ganados>=12?`Casi ${Math.round(ganados/12)} año${Math.round(ganados/12)>1?'s':''} menos de deudas`:'',''],
     ['Primer abono extra',primer?fmt(primer.extra):'—',primer?`En ${lblM(primer.k,true)}`:'Aún no sobra para abonar',''],
   ].map(([l,v,n,c])=>`<div class="card kpi"><div class="lbl">${l}</div><div class="val cap ${c}">${v}</div><div class="note">${n}</div></div>`).join('')+
   (con.faltan?`<div class="card kpi"><div class="lbl">Ojo</div><div class="val" style="font-size:18px">Falta el saldo de ${con.faltan} deuda${con.faltan>1?'s':''}</div><div class="note">No entra en el plan hasta que lo agregues</div></div>`:'');
+  renderMesPlan(con);
   hi.innerHTML=D.deudas.map(d=>{
     if(noSaldo(d))return`<div class="card"><div class="row"><h3>${esc(d.nombre)}</h3><span class="tag warn">Falta el saldo</span></div></div>`;
     const ini=+d.inicial||+d.saldo||1,pag=Math.max(0,1-(+d.saldo)/ini);
     const fc=con.fin[d.id],fs=sin.fin[d.id];
+    const abonos=con.meses.reduce((a,m)=>a+m.asig.filter(x=>x.id===d.id).reduce((b,x)=>b+x.monto,0),0);
     return`<div class="card"><div class="row"><h3>${esc(d.nombre)}</h3>${+d.saldo<=0?'<span class="tag in">¡Pagada!</span>':`<span class="tag in">Meta: ${fc?lblM(fc,true):'—'}</span>`}</div>
       <div class="big">${fmt(d.saldo)} <small>por pagar</small></div>
       <div class="bar"><div style="width:${(pag*100).toFixed(0)}%"></div></div>
-      <div class="facts"><div><span>Pagado</span><b>${(pag*100).toFixed(0)} %</b></div><div><span>Solo con cuotas</span><b class="cap">${fs?lblM(fs,true):'—'}</b></div><div><span>Meses que te ahorras</span><b>${fc&&fs?mesesEntre(fc,fs):'—'}</b></div></div></div>`}).join('');
+      <div class="facts"><div><span>Cuota mensual</span><b>${fmt(d.cuota)}</b></div><div><span>Abonos extra en total</span><b>${fmt(abonos)}</b></div><div><span>Solo con cuotas terminarías</span><b class="cap">${fs?lblM(fs,true):'—'}</b></div><div><span>Meses que te ahorras</span><b>${fc&&fs?mesesEntre(fc,fs):'—'}</b></div></div></div>`}).join('');
   const rows=con.meses.filter((m,i)=>i<12||m.total>0||m.asig.length);
-  tb.innerHTML=`<tr><th>Mes</th><th class="num">Sobra tras cuotas</th><th class="num">Ahorras</th><th class="num">Abono extra</th><th>Se abona a</th><th class="num">Deuda restante</th></tr>`+
+  tb.innerHTML=`<tr><th>Mes</th><th class="num">Recibes</th><th class="num">Gastos fijos</th><th class="num">Cuotas</th><th class="num">Abono extra</th><th>Abonas a</th><th class="num">Ahorro</th><th class="num">Libre</th><th class="num">Deuda que queda</th></tr>`+
     rows.map(m=>{const termina=D.deudas.filter(d=>con.fin[d.id]===m.k);
-      const a=m.asig.map(x=>`${esc(x.nombre)}: ${fmt(x.monto)}${m.k===mesHoy?` <button class="btn small" onclick="pagarDeuda('${x.id}','abono',${Math.round(x.monto)})">Registrar</button>`:''}`).join('<br>')||'<span class="hint">—</span>';
-      return`<tr class="${termina.length?'hito':''}"><td class="cap">${lblM(m.k)}</td><td class="num ${m.sobra>=0?'':'neg'}">${fmt(m.sobra)}</td><td class="num">${fmt(m.ahorro)}</td><td class="num pos">${m.extra?fmt(m.extra):'—'}</td><td>${a}${termina.map(d=>`<div><span class="tag in">✓ Terminas ${esc(d.nombre)}</span></div>`).join('')}</td><td class="num">${fmt(m.total)}</td></tr>`}).join('');
+      return`<tr class="clic ${termina.length?'hito':''} ${m.k===pagoSel?'sel':''}" onclick="verMes('${m.k}')"><td class="cap">${lblM(m.k)}</td><td class="num">${fmt(m.ing)}</td><td class="num">${fmt(m.gas)}</td><td class="num">${fmt(m.cuotas)}</td><td class="num pos"><b>${m.extra?fmt(m.extra):'—'}</b></td><td>${m.asig.map(x=>esc(x.nombre)).join(' + ')||'—'}${termina.map(d=>`<div><span class="tag in">✓ Terminas ${esc(d.nombre)}</span></div>`).join('')}</td><td class="num" style="color:var(--blue)">${fmt(m.ahorro)}</td><td class="num">${fmt(m.libre)}</td><td class="num">${fmt(m.total)}</td></tr>`}).join('');
   if(typeof Chart==='undefined')return;
   const n=Math.max(con.meses.length,sin.meses.length),labels=[...Array(n)].map((_,i)=>lblM(addM(mesHoy,i)));
   chC&&chC.destroy();
@@ -461,9 +521,9 @@ function editMeta(id){
     {k:'nota',label:'Nota (opcional)'},
   ],m,o=>{if(id)Object.assign(m,o);else D.metas.push({id:uid(),...o});guardar()});
 }
-function aportar(id){
+function aportar(id,monto){
   const m=D.metas.find(x=>x.id===id),cobro=m.tipo==='cobro';
-  form((cobro?'Pago recibido: ':'Aportar a ')+esc(m.nombre),[{k:'monto',label:'Monto',type:'number',req:1}],{},o=>{m.actual=(+m.actual||0)+o.monto;
+  form((cobro?'Pago recibido: ':'Aportar a ')+esc(m.nombre),[{k:'monto',label:'Monto',type:'number',req:1}],{monto:monto||''},o=>{m.actual=(+m.actual||0)+o.monto;
     if(cobro)D.movimientos.push({id:uid(),tipo:'ingreso',fecha:new Date().toISOString().slice(0,10),categoria:'Otro ingreso',descripcion:'Pago recibido: '+m.nombre,monto:o.monto});
     guardar();toast(cobro?'Pago registrado':'¡Bien! Aporte registrado')});
 }
